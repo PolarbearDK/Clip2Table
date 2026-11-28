@@ -11,6 +11,6 @@ public static class TableDetector
 
         return BoxTableParser.Parse(text, mode)
             ?? MarkdownTableParser.Parse(text, mode)
-            ?? TabSeparatedParser.Parse(text, mode);
+            ?? DelimitedParser.Parse(text, mode);
     }
 }

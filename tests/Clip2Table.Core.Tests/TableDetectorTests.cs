@@ -44,6 +44,26 @@ public class TableDetectorTests
     }
 
     [Theory]
+    [InlineData(ParseMode.Strict)]
+    [InlineData(ParseMode.Lenient)]
+    public void Routes_csv(ParseMode mode)
+    {
+        var table = TableDetector.Detect("Id,Name,Amount\r\n1,Malmö,18240.50\r\n", mode);
+
+        Assert.NotNull(table);
+        Assert.Equal(new[] { "Id", "Name", "Amount" }, table.Header);
+    }
+
+    [Fact]
+    public void Tsv_wins_over_csv()
+    {
+        var table = TableDetector.Detect("Name\tNote\nSmith, John\tsee, also, this", ParseMode.Strict);
+
+        Assert.NotNull(table);
+        Assert.Equal(new[] { "Smith, John", "see, also, this" }, table.Rows[0]);
+    }
+
+    [Theory]
     [InlineData(null, ParseMode.Strict)]
     [InlineData(null, ParseMode.Lenient)]
     [InlineData("", ParseMode.Strict)]
