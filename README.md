@@ -27,6 +27,9 @@ a styled table instead of misaligned text.
 - **Shareable layouts.** Export layouts to a `.json` file and import them on another machine.
   Layouts you already have are skipped on import.
 - **Start with Windows**, available as a tray menu toggle.
+- **Updates from GitHub Releases.** Clip2Table checks once a day and tells you when a new version
+  is out. One click downloads it, checks it against the SHA-256 that GitHub publishes, swaps it in
+  and restarts. Nothing is installed without your click.
 
 ## Requirements
 
@@ -50,6 +53,7 @@ The tray menu has the following items:
 | Auto-convert       | Turns automatic conversion on or off. The icon shows the current state.          |
 | Layout             | Selects the active layout. **Customize…** opens the layout editor.               |
 | Start with Windows | Adds Clip2Table to, or removes it from, your Windows sign-in startup items.      |
+| Check for updates  | Looks for a newer release. Reads **Update to x.y.z** when one is available.      |
 | Exit               | Closes the app.                                                                  |
 
 ### Example
@@ -73,6 +77,30 @@ be parsed, it is copied to `settings.json.bak` before it is ever overwritten.
 
 The built-in layout, *Compact, light blue header*, cannot be edited, but you can rename it. Use
 **Save as…** in the layout editor to start a custom layout from it.
+
+## Updates
+
+About a minute after it starts, and then once a day, Clip2Table asks the GitHub API for the latest
+release of this repository. Drafts and pre-releases are ignored. When the release is newer than the
+running version, a notice appears and the tray menu offers **Update to x.y.z**. Updating:
+
+1. Downloads `Clip2Table.exe` from the release and rejects it unless its size and SHA-256 match what
+   GitHub reports for the file.
+2. Renames the running exe to `Clip2Table.exe.old`, puts the new one in its place and starts it.
+   The path stays the same, so **Start with Windows** keeps working.
+3. The new version deletes `Clip2Table.exe.old` at its first update check.
+
+If Clip2Table can't write to its own folder (for example under `C:\Program Files`), or it is not the
+single-file build, the menu item opens the release page in your browser instead.
+
+### Publishing a release
+
+The updater relies on these conventions:
+
+- The tag is the version, with an optional `v` prefix: `v1.2.3`.
+- The release has an asset named exactly `Clip2Table.exe`: the single-file build from
+  `dotnet publish src/Clip2Table -c Release`.
+- The release is published as a normal release, not a draft or pre-release.
 
 ## Building from source
 

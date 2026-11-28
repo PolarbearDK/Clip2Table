@@ -3,8 +3,10 @@ using Clip2Table.Core.Conversion;
 using Clip2Table.Core.Rendering;
 using Clip2Table.Core.Settings;
 using Clip2Table.Core.Styling;
+using Clip2Table.Core.Updates;
 using Clip2Table.Customize;
 using Clip2Table.Native;
+using Clip2Table.Updates;
 using Microsoft.Win32;
 
 namespace Clip2Table;
@@ -18,6 +20,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private const int AutoMaxTextLength = 1_000_000;
     private const string NoTableMessage = "No table found on the clipboard";
     private const string WriteFailedMessage = "Couldn't write to the clipboard";
+
+    private const int FirstUpdateCheckDelayMs = 60_000;
+    private const int UpdateCheckIntervalMs = 24 * 60 * 60 * 1000;
 
     private readonly SettingsStore store;
     private readonly ClipboardMonitor monitor;
@@ -34,7 +39,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private uint? lastOwnWriteSeq;
     private bool disposed;
 
-    public TrayApplicationContext(SettingsStore store)
+    private readonly AppUpdater updater = new();
+    private readonly System.Windows.Forms.Timer updateTimer;
+    private readonly ToolStripMenuItem updateItem;
+    private ReleaseInfo? availableUpdate;
+    private ReleaseVersion? notifiedVersion;
+    private bool updateBusy;
+    private bool balloonOffersUpdate;
+
+    public TrayApplicationContext(SettingsStore store, bool justUpdated = false)
     {
         this.store = store;
         settings = store.Load();
@@ -55,8 +68,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         startupItem = new ToolStripMenuItem("Start with Windows", null, OnToggleStartup);
         var exitItem = new ToolStripMenuItem("Exit", null, OnExit);
 
+        updateItem = new ToolStripMenuItem("Check for updates", null, OnUpdateItemClick);
+
         menu = new ContextMenuStrip();
-        menu.Items.AddRange([convertItem, autoItem, layoutItem, startupItem, new ToolStripSeparator(), exitItem]);
+        menu.Items.AddRange([convertItem, autoItem, layoutItem, startupItem, new ToolStripSeparator(), updateItem, exitItem]);
         menu.Opening += OnMenuOpening;
 
         notifyIcon = new NotifyIcon { ContextMenuStrip = menu };
@@ -65,7 +80,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         RefreshMenuState();
         notifyIcon.Visible = true;
 
+        // Any other notice clears balloonOffersUpdate, so a click only installs from the update notice.
+        notifyIcon.BalloonTipClicked += OnBalloonClicked;
+
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
+        // The first check waits a little so it doesn't compete with everything else starting at sign-in.
+        updateTimer = new System.Windows.Forms.Timer { Interval = FirstUpdateCheckDelayMs };
+        updateTimer.Tick += OnUpdateTimerTick;
+        updateTimer.Start();
+
+        if (justUpdated)
+        {
+            ShowBalloon($"Updated to version {AppUpdater.CurrentVersion}", ToolTipIcon.Info);
+        }
     }
 
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
@@ -248,6 +276,178 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private async void OnUpdateTimerTick(object? sender, EventArgs e)
+    {
+        try
+        {
+            updateTimer.Interval = UpdateCheckIntervalMs;
+
+            // By now the previous version (if this start followed an update) has long exited.
+            AppUpdater.CleanUpPreviousUpdate();
+            await CheckForUpdateAsync(userInitiated: false);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"Clip2Table: scheduled update check failed: {ex}");
+        }
+    }
+
+    private async void OnUpdateItemClick(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (availableUpdate is null)
+            {
+                await CheckForUpdateAsync(userInitiated: true);
+            }
+            else
+            {
+                await InstallUpdateAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async void OnBalloonClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (balloonOffersUpdate)
+            {
+                balloonOffersUpdate = false;
+                await InstallUpdateAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task CheckForUpdateAsync(bool userInitiated)
+    {
+        if (updateBusy)
+        {
+            return;
+        }
+
+        SetUpdateBusy(true);
+        try
+        {
+            var release = await updater.GetNewerReleaseAsync(CancellationToken.None);
+            if (disposed)
+            {
+                return;
+            }
+
+            availableUpdate = release;
+            if (release is null)
+            {
+                if (userInitiated)
+                {
+                    ShowBalloon($"Clip2Table {AppUpdater.CurrentVersion} is up to date", ToolTipIcon.Info);
+                }
+            }
+            else if (userInitiated || release.Version != notifiedVersion)
+            {
+                // Scheduled checks mention each new version once; the menu item keeps offering it.
+                notifiedVersion = release.Version;
+                ShowBalloon($"Version {release.Version} is available. Click here to update.", ToolTipIcon.Info);
+                balloonOffersUpdate = true;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            if (userInitiated)
+            {
+                ShowBalloon($"Couldn't check for updates: {ex.Message}", ToolTipIcon.Warning);
+            }
+            else
+            {
+                Trace.WriteLine($"Clip2Table: update check failed: {ex}");
+            }
+        }
+        finally
+        {
+            SetUpdateBusy(false);
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (updateBusy || availableUpdate is not { } release)
+        {
+            return;
+        }
+
+        if (release.Executable is not { } asset || !AppUpdater.CanSelfUpdate)
+        {
+            OpenReleasePage(release);
+            return;
+        }
+
+        SetUpdateBusy(true);
+        try
+        {
+            var exe = await updater.DownloadAsync(asset, CancellationToken.None);
+            if (disposed)
+            {
+                return;
+            }
+
+            if (dialog is not null)
+            {
+                // Restarting would throw away unsaved layout edits.
+                ShowBalloon("Close the layout editor, then choose Update again.", ToolTipIcon.Info);
+                dialog.Activate();
+                return;
+            }
+
+            AppUpdater.InstallAndRestart(exe);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            ShowBalloon("Clip2Table can't replace itself in this folder. Opening the download page instead.", ToolTipIcon.Warning);
+            OpenReleasePage(release);
+            return;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or IOException)
+        {
+            ShowBalloon($"Update failed: {ex.Message}", ToolTipIcon.Warning);
+            return;
+        }
+        finally
+        {
+            SetUpdateBusy(false);
+        }
+
+        // The new version is starting and waits for this one to release the single-instance lock.
+        OnExit(this, EventArgs.Empty);
+    }
+
+    private static void OpenReleasePage(ReleaseInfo release) =>
+        Process.Start(new ProcessStartInfo(release.PageUrl.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+
+    private void SetUpdateBusy(bool busy)
+    {
+        updateBusy = busy;
+        if (disposed)
+        {
+            return;
+        }
+
+        updateItem.Enabled = !busy;
+        updateItem.Text = availableUpdate switch
+        {
+            null => "Check for updates",
+            { Executable: not null } when AppUpdater.CanSelfUpdate => $"Update to {availableUpdate.Version}",
+            _ => $"Download version {availableUpdate.Version}…",
+        };
+    }
+
     private void OnToggleAuto(object? sender, EventArgs e)
     {
         try
@@ -379,6 +579,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         try
         {
+            balloonOffersUpdate = false;
             notifyIcon.ShowBalloonTip(BalloonTimeoutMs, "Clip2Table", message, icon);
         }
         catch (Exception)
@@ -410,6 +611,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             debounce.Stop();
             debounce.Dispose();
+            updateTimer.Stop();
+            updateTimer.Dispose();
+            updater.Dispose();
+            notifyIcon.BalloonTipClicked -= OnBalloonClicked;
             monitor.ClipboardChanged -= OnClipboardChanged;
             monitor.Dispose();
             notifyIcon.MouseClick -= OnTrayIconClick;
