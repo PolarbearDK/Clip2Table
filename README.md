@@ -95,7 +95,15 @@ single-file build, the menu item opens the release page in your browser instead.
 
 ### Publishing a release
 
-The updater relies on these conventions:
+Every push to `main` is released by the [Release workflow](.github/workflows/release.yml): it
+tests, builds, and publishes a release with the version GitVersion gives that commit, creating the
+`vX.Y.Z` tag. Pushes that only change docs (`*.md`, `LICENSE`, `.gitignore`, `.editorconfig`) or
+`.github/` are skipped; run the workflow from the Actions tab to release one anyway.
+
+Each commit on `main` raises the patch number. To raise the minor or major number instead, put
+`+semver: minor` or `+semver: major` in a commit message.
+
+The updater relies on these conventions, which the workflow follows:
 
 - The tag is the version, with an optional `v` prefix: `v1.2.3`.
 - The release has an asset named exactly `Clip2Table.exe`: the single-file build from

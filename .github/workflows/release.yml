@@ -1,0 +1,90 @@
+name: Release
+
+# Every push to main that changes more than docs becomes a release. GitVersion (Mainline mode) gives each
+# commit on main its own version; this workflow publishes it and creates the matching vX.Y.Z tag.
+# Bump minor or major with "+semver: minor" or "+semver: major" in a commit message.
+# The in-app updater expects the tag to be the version and an asset named exactly Clip2Table.exe.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "LICENSE"
+      - ".gitignore"
+      - ".editorconfig"
+      - ".github/**"
+  # Manual fallback, e.g. to release a commit whose push was skipped as docs-only.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Releases run one at a time, in push order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # GitVersion derives the version from tags and history, so it needs all of it.
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test -c Release
+
+      - name: Publish
+        run: dotnet publish src/Clip2Table -c Release -o publish
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Item publish/Clip2Table.exe).VersionInfo.ProductVersion -replace '\+.*$', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "GitVersion produced '$version', which isn't a plain release version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Check release doesn't exist
+        id: existing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v${{ steps.version.outputs.version }}" *> $null
+          "exists=$($LASTEXITCODE -eq 0)".ToLower() >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0
+
+      - name: Package
+        if: steps.existing.outputs.exists != 'true'
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item publish/Clip2Table.exe dist/
+          Compress-Archive -Path publish/Clip2Table.exe, LICENSE, README.md -DestinationPath "dist/Clip2Table-$version-win-x64.zip"
+
+      - name: Create release
+        if: steps.existing.outputs.exists != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          gh release create "v$version" dist/Clip2Table.exe "dist/Clip2Table-$version-win-x64.zip" `
+            --target "${{ github.sha }}" `
+            --title "Clip2Table $version" `
+            --generate-notes
+
+      - name: Skip existing release
+        if: steps.existing.outputs.exists == 'true'
+        run: echo "::notice::Release v${{ steps.version.outputs.version }} already exists; nothing to do."
