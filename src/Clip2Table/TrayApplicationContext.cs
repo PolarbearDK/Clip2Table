@@ -45,7 +45,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         debounce = new System.Windows.Forms.Timer { Interval = DebounceMs };
         debounce.Tick += OnDebounceTick;
 
+        // Bold marks the item a left-click on the tray icon runs, as Windows does for default actions.
         var convertItem = new ToolStripMenuItem("Convert now", null, OnConvertNow);
+        convertItem.Font = new Font(convertItem.Font, FontStyle.Bold);
         autoItem = new ToolStripMenuItem("Auto-convert", null, OnToggleAuto);
         layoutItem = new ToolStripMenuItem("Layout");
         RebuildLayoutMenu();
@@ -58,6 +60,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Opening += OnMenuOpening;
 
         notifyIcon = new NotifyIcon { ContextMenuStrip = menu };
+        notifyIcon.MouseClick += OnTrayIconClick;
         ApplyAutoState();
         RefreshMenuState();
         notifyIcon.Visible = true;
@@ -236,6 +239,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private void OnTrayIconClick(object? sender, MouseEventArgs e)
+    {
+        // Right-click opens the context menu on its own; only a left-click converts.
+        if (e.Button == MouseButtons.Left)
+        {
+            OnConvertNow(sender, e);
+        }
+    }
+
     private void OnToggleAuto(object? sender, EventArgs e)
     {
         try
@@ -400,6 +412,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             debounce.Dispose();
             monitor.ClipboardChanged -= OnClipboardChanged;
             monitor.Dispose();
+            notifyIcon.MouseClick -= OnTrayIconClick;
             notifyIcon.Visible = false;
             notifyIcon.Dispose();
             menu.Dispose();

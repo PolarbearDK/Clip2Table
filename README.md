@@ -14,7 +14,7 @@ a styled table instead of misaligned text.
   - **Box-drawing tables** (`┌─┬─┐ │ │ └─┴─┘`), such as those printed by CLI tools and database
     shells. Cells that wrap over several lines are joined back together.
 - **Two ways to convert**
-  - **Convert now** (tray menu) converts whatever is on the clipboard and accepts ragged rows.
+  - **Convert now** (left-click the tray icon, or choose it from the tray menu) converts whatever is on the clipboard and accepts ragged rows.
   - **Auto-convert** watches the clipboard and converts tables as you copy them. It uses stricter
     rules so it never touches ordinary text: it skips content that already has an HTML table,
     content copied from Word or Outlook, and clipboard text over 1 MB.
@@ -39,7 +39,7 @@ a styled table instead of misaligned text.
 
 1. Start `Clip2Table.exe`. An icon appears in the notification area. Only one instance runs at a time.
 2. Copy a table as text.
-3. Either choose **Convert now** from the tray menu, or turn on **Auto-convert** and do nothing.
+3. Either left-click the tray icon (or choose **Convert now** from the tray menu), or turn on **Auto-convert** and do nothing.
 4. Paste into Outlook, Word, Teams, OneNote or another rich-text editor.
 
 The tray menu has the following items:
