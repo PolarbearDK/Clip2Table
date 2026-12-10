@@ -23,12 +23,14 @@ public sealed record LayoutDefinition(
     public Layout ToLayout()
     {
         var padding = $"padding:{Padding.Vertical}px {Padding.Horizontal}px";
+        var font = $"font-family:{LayoutFonts.CssFamily(FontFamily)};font-size:{FontSize}px;color:{TextColor}";
         return new Layout(
-            TableStyle: $"border-collapse:collapse;font-family:{LayoutFonts.CssFamily(FontFamily)};font-size:{FontSize}px;color:{TextColor}",
+            TableStyle: $"border-collapse:collapse;{font}",
             HeaderCellStyle: $"background:{HeaderBackground};color:{HeaderTextColor};font-weight:{(HeaderBold ? "bold" : "normal")};border:1px solid {HeaderBorderColor};{padding}",
             DataCellStyle: $"border:1px solid {CellBorderColor};{padding}",
             StripeBackground: Stripes ? StripeBackground : null,
-            NullCellStyle: $"color:{NullTextColor};font-style:{(NullItalic ? "italic" : "normal")}");
+            NullCellStyle: $"color:{NullTextColor};font-style:{(NullItalic ? "italic" : "normal")}",
+            TextStyle: $"margin:6px 0;{font}");
     }
 
     /// <summary>Same look, regardless of id and name. A stripe colour hidden by stripes being off doesn't count.</summary>

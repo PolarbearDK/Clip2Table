@@ -62,6 +62,6 @@ public static class HtmlTableRenderer
         return sb.ToString();
     }
 
-    private static string Escape(string text) =>
+    internal static string Escape(string text) =>
         text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 }

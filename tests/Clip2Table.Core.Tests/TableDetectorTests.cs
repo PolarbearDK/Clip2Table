@@ -63,6 +63,24 @@ public class TableDetectorTests
         Assert.Equal(new[] { "Smith, John", "see, also, this" }, table.Rows[0]);
     }
 
+    [Fact]
+    public void DetectDocument_wraps_markdown_table()
+    {
+        var blocks = TableDetector.DetectDocument(Markdown, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        var table = Assert.IsType<TableBlock>(Assert.Single(blocks)).Table;
+        Assert.Equal(new[] { "Id", "Name" }, table.Header);
+    }
+
+    [Theory]
+    [InlineData(ParseMode.Strict)]
+    [InlineData(ParseMode.Lenient)]
+    public void DetectDocument_rejects_markdown_with_text(ParseMode mode)
+    {
+        Assert.Null(TableDetector.DetectDocument("Intro\n" + Markdown, mode));
+    }
+
     [Theory]
     [InlineData(null, ParseMode.Strict)]
     [InlineData(null, ParseMode.Lenient)]

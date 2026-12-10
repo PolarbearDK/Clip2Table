@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Clip2Table.Core.Conversion;
 using Clip2Table.Core.Parsing;
 using Clip2Table.Core.Rendering;
@@ -74,6 +74,36 @@ public class ClipboardConverterTests
     {
         var outcome = ClipboardConverter.Convert(text, null, trigger, E2);
         Assert.Equal(SkipReason.NoText, outcome.Skipped);
+    }
+
+    [Fact]
+    public void Auto_converts_report_with_two_tables()
+    {
+        var outcome = ClipboardConverter.Convert(SampleReports.Report, null, ConversionTrigger.Auto, E2);
+
+        Assert.True(outcome.Converted);
+        var html = Encoding.UTF8.GetString(outcome.CfHtml!);
+        Assert.Equal(2, html.Split("<table").Length - 1);
+        Assert.Contains("Manual targets", html);
+        Assert.Contains("Sales and the database agree.", html);
+        Assert.Contains("Customer Id 123456 - all periods", html);
+        Assert.DoesNotContain("─", html);
+    }
+
+    [Fact]
+    public void Auto_skips_prose_with_rule_line()
+    {
+        var outcome = ClipboardConverter.Convert("Intro\n──────────\nMore", null, ConversionTrigger.Auto, E2);
+
+        Assert.Equal(SkipReason.NotTabular, outcome.Skipped);
+    }
+
+    [Fact]
+    public void Auto_skips_markdown_with_text()
+    {
+        var outcome = ClipboardConverter.Convert("Intro\n" + Markdown, null, ConversionTrigger.Auto, E2);
+
+        Assert.Equal(SkipReason.NotTabular, outcome.Skipped);
     }
 
     [Fact]

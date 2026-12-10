@@ -1,4 +1,4 @@
-using Clip2Table.Core;
+﻿using Clip2Table.Core;
 using Clip2Table.Core.Parsing;
 
 namespace Clip2Table.Core.Tests;
@@ -157,6 +157,160 @@ public class BoxTableParserTests
     public void Rejects(string text, ParseMode mode)
     {
         Assert.Null(BoxTableParser.Parse(text, mode));
+    }
+
+    private const string Small = """
+        ┌───┬───┐
+        │ a │ b │
+        ├───┼───┤
+        │ 1 │ 2 │
+        └───┴───┘
+        """;
+
+    [Fact]
+    public void Splits_report_into_text_and_tables()
+    {
+        var blocks = BoxTableParser.ParseDocument(SampleReports.Report, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.Equal(6, blocks.Count);
+        Assert.Equal(new TextBlock("Customer Id 123456 - all periods", IsHeading: true), blocks[0]);
+        Assert.Equal(new TextBlock("Manual targets", IsHeading: false), blocks[1]);
+        var manual = Assert.IsType<TableBlock>(blocks[2]).Table;
+        Assert.Equal(new[] { "Period", "Target", "Benefit % Sales", "Benefit % DB", "Attained Sales", "Attained DB", "Status" }, manual.Header);
+        Assert.Equal(8, manual.Rows.Count);
+        Assert.Equal(new TextBlock("Sales targets", IsHeading: false), blocks[3]);
+        var sales = Assert.IsType<TableBlock>(blocks[4]).Table;
+        Assert.Equal(new[] { "Period", "Sales", "Database", "Status" }, sales.Header);
+        Assert.Equal(new[] { "Q2 2026", "100.000,00", "200.000,00", "Fail" }, sales.Rows[1]);
+        Assert.Equal(new TextBlock("Sales and the database agree.", IsHeading: false), blocks[5]);
+    }
+
+    [Fact]
+    public void Single_table_is_one_table_block()
+    {
+        var blocks = BoxTableParser.ParseDocument(Sample, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        AssertUserSample(Assert.IsType<TableBlock>(Assert.Single(blocks)).Table);
+    }
+
+    [Fact]
+    public void Tables_back_to_back_stay_separate()
+    {
+        var blocks = BoxTableParser.ParseDocument(Small + "\n" + Small, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.Collection(blocks, b => Assert.IsType<TableBlock>(b), b => Assert.IsType<TableBlock>(b));
+    }
+
+    [Fact]
+    public void Malformed_block_between_tables_becomes_text()
+    {
+        const string broken = """
+            ┌───┬───┐
+            │ x │ y │ z │
+            └───┴───┘
+            """;
+
+        var blocks = BoxTableParser.ParseDocument(Small + "\n" + broken + "\n" + Small, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.IsType<TableBlock>(blocks[0]);
+        Assert.Equal(new TextBlock("│ x │ y │ z │", IsHeading: false), blocks[1]);
+        Assert.IsType<TableBlock>(blocks[^1]);
+        Assert.Equal(2, blocks.Count(b => b is TableBlock));
+    }
+
+    [Fact]
+    public void Rows_after_last_border_become_text()
+    {
+        var blocks = BoxTableParser.ParseDocument(Small + "\n│ x │ y │", ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.Collection(
+            blocks,
+            b => Assert.IsType<TableBlock>(b),
+            b => Assert.Equal(new TextBlock("│ x │ y │", IsHeading: false), b));
+    }
+
+    [Fact]
+    public void Pure_rule_lines_are_dropped()
+    {
+        var blocks = BoxTableParser.ParseDocument("Intro\n──────────\n" + Small, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.Collection(
+            blocks,
+            b => Assert.Equal(new TextBlock("Intro", IsHeading: false), b),
+            b => Assert.IsType<TableBlock>(b));
+    }
+
+    [Fact]
+    public void Failed_table_is_not_reparsed_from_an_inner_border()
+    {
+        const string matrix = """
+            ┌──────┬────┬────┐
+            │      │ Q1 │ Q2 │
+            ├──────┼────┼────┤
+            │ A    │ 1  │ 2  │
+            │ B    │ 3  │ 4  │
+            └──────┴────┴────┘
+            """;
+
+        Assert.Null(BoxTableParser.ParseDocument(matrix, ParseMode.Strict));
+    }
+
+    [Fact]
+    public void Failed_table_parses_in_linear_time()
+    {
+        var rows = Enumerable.Range(0, 3000).SelectMany(i => new[] { $"│ {i,5} │ x │", "├───────┼───┤" });
+        var text = string.Join("\n", ["┌───────┬───┐", "│ h     │ v │", "├───────┼───┤", .. rows, "│ ragged │", "└───────┴───┘"]);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        BoxTableParser.ParseDocument(text, ParseMode.Strict);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public void Fancy_grid_tables_back_to_back_stay_separate()
+    {
+        const string fancy = """
+            ╒═══╤═══╕
+            │ a │ b │
+            ╞═══╪═══╡
+            │ 1 │ 2 │
+            ╘═══╧═══╛
+            """;
+
+        var blocks = BoxTableParser.ParseDocument(fancy + "\n" + fancy, ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.Collection(blocks, b => Assert.IsType<TableBlock>(b), b => Assert.IsType<TableBlock>(b));
+    }
+
+    [Fact]
+    public void Symbol_only_text_lines_are_kept()
+    {
+        var blocks = BoxTableParser.ParseDocument("...\n" + Small + "\n}", ParseMode.Strict);
+
+        Assert.NotNull(blocks);
+        Assert.Collection(
+            blocks,
+            b => Assert.Equal(new TextBlock("...", IsHeading: false), b),
+            b => Assert.IsType<TableBlock>(b),
+            b => Assert.Equal(new TextBlock("}", IsHeading: false), b));
+    }
+
+    [Theory]
+    [InlineData("Intro\n──────────\nMore prose", ParseMode.Strict)]
+    [InlineData("Intro\n──────────\nMore prose", ParseMode.Lenient)]
+    [InlineData("just text", ParseMode.Strict)]
+    [InlineData("just text", ParseMode.Lenient)]
+    public void No_table_returns_null(string text, ParseMode mode)
+    {
+        Assert.Null(BoxTableParser.ParseDocument(text, mode));
     }
 
     private static void AssertUserSample(ParsedTable? table)

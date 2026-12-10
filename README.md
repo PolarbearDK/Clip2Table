@@ -12,7 +12,10 @@ a styled table instead of misaligned text.
   - **Markdown pipe tables**, including `:---:` column alignment. Inline formatting such as `**bold**`,
     `_emphasis_`, `` `code` ``, `~~strike~~` and `[links](…)` is removed from the cell text.
   - **Box-drawing tables** (`┌─┬─┐ │ │ └─┴─┘`), such as those printed by CLI tools and database
-    shells. Cells that wrap over several lines are joined back together.
+    shells. Cells that wrap over several lines are joined back together. Box tables may be
+    surrounded by text, such as a report with titles and remarks between several tables: every
+    table is converted and the text is kept as paragraphs, in order. Markdown and tab-separated
+    tables must still be the only thing on the clipboard.
 - **Two ways to convert**
   - **Convert now** (left-click the tray icon, or choose it from the tray menu) converts whatever is on the clipboard and accepts ragged rows.
   - **Auto-convert** watches the clipboard and converts tables as you copy them. It uses stricter

@@ -33,12 +33,12 @@ public static class ClipboardConverter
             return new ConversionOutcome(null, SkipReason.OfficeSourceHtml);
         }
 
-        var table = TableDetector.Detect(text, auto ? ParseMode.Strict : ParseMode.Lenient);
-        if (table is null)
+        var blocks = TableDetector.DetectDocument(text, auto ? ParseMode.Strict : ParseMode.Lenient);
+        if (blocks is null)
         {
             return new ConversionOutcome(null, SkipReason.NotTabular);
         }
 
-        return new ConversionOutcome(CfHtml.Build(HtmlTableRenderer.Render(table, layout)), null);
+        return new ConversionOutcome(CfHtml.Build(HtmlDocumentRenderer.Render(blocks, layout)), null);
     }
 }

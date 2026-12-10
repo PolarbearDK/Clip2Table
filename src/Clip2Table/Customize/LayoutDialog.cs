@@ -16,7 +16,7 @@ internal sealed class LayoutDialog : Form
 
     private readonly Func<AppSettings> current;
     private readonly Action<Func<AppSettings, AppSettings>> update;
-    private readonly ParsedTable previewTable;
+    private readonly IReadOnlyList<DocumentBlock> previewDocument;
 
     private readonly ComboBox layoutCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
     private readonly Button importButton = new() { Text = "Import…", AutoSize = true };
@@ -56,7 +56,7 @@ internal sealed class LayoutDialog : Form
     {
         this.current = current;
         this.update = update;
-        previewTable = PreviewSample.For(clipboardText);
+        previewDocument = PreviewSample.For(clipboardText);
         selected = LayoutCatalog.Active(current());
 
         Text = BaseTitle;
@@ -372,7 +372,7 @@ internal sealed class LayoutDialog : Form
         previewTimer.Stop();
         if (ReadEditor() is { } editor)
         {
-            preview.ShowHtml(PreviewSample.Document(previewTable, editor.ToLayout()));
+            preview.ShowHtml(PreviewSample.Document(previewDocument, editor.ToLayout()));
         }
     }
 
